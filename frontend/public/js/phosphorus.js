@@ -514,58 +514,79 @@ var P = (function () {
 
 
 
-
-  IO.loadScratchr2Project = function (id, token, callback, self) {
+ 
+IO.loadScratchr2Project = function (id, token, callback, self) {
     var request = new CompositeRequest;
     IO.init(request);
 
     projectID = id;
-
     request.defer = true;
-    var url = IO.PROJECT_URL + id + '?token=' + token;
 
-    console.log(url);
-
-    request.add(IO.load(url).onLoad(function (contents) {
+    var proxy = 'https://' + 'corsproxy.io/?';
 
 
-      try {
-        var json = IO.parseJSONish(contents);
+    function startProjectLoad(validToken) {
+      var targetUrl = IO.PROJECT_URL + id + '?token=' + validToken;
+      var url = proxy + encodeURIComponent(targetUrl);
 
-      } catch (e) {
-        request.add(IO.load(url, null, null, 'arraybuffer').onLoad(function (ab) {
-          var request2 = new Request;
-          request.add(request2);
-          request.add(IO.loadSB2Project(ab, function (stage) {
+      console.log('Loading project via:', url);
 
-            request.getResult = function () {
-              return stage;
-            };
-            request2.load();
+      request.add(IO.load(url).onLoad(function (contents) {
+        try {
+          var json = IO.parseJSONish(contents);
+        } catch (e) {
+          request.add(IO.load(url, null, null, 'arraybuffer').onLoad(function (ab) {
+            var request2 = new Request;
+            request.add(request2);
+            request.add(IO.loadSB2Project(ab, function (stage) {
+              request.getResult = function () {
+                return stage;
+              };
+              request2.load();
+            }));
+            request.defer = false;
           }));
-          request.defer = false;
-        }));
-        return;
-      }
-      try {
-
-        IO.loadProject(json);
-        if (callback) request.onLoad(callback.bind(self));
-        if (request.isDone) {
-          request.load(new Stage().fromJSON(json));
-        } else {
-          request.defer = false;
-          request.getResult = function () {
-            return new Stage().fromJSON(json);
-          };
+          return;
         }
-      } catch (e) {
-        request.error(e);
-      }
-    }));
+        try {
+          IO.loadProject(json);
+          if (callback) request.onLoad(callback.bind(self));
+          if (request.isDone) {
+            request.load(new Stage().fromJSON(json));
+          } else {
+            request.defer = false;
+            request.getResult = function () {
+              return new Stage().fromJSON(json);
+            };
+          }
+        } catch (e) {
+          request.error(e);
+        }
+      }));
+    }
+
+
+    if (token) {
+      startProjectLoad(token);
+    } else {
+      var apiBase = 'https://' + 'api.scratch' + '.mit.edu/projects/';
+      var metaUrl = proxy + encodeURIComponent(apiBase + id);
+      request.add(IO.load(metaUrl).onLoad(function (metaContents) {
+        try {
+          var meta = JSON.parse(metaContents);
+          if (!meta.project_token) {
+            throw new Error('No project_token found in metadata');
+          }
+          startProjectLoad(meta.project_token);
+        } catch (e) {
+          request.error(e);
+        }
+      }));
+    }
 
     return request;
   };
+
 
   IO.loadScratchr2ProjectTitle = function (id, callback, self) {
     var request = new CompositeRequest;
